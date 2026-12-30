@@ -1,0 +1,32 @@
+# deps & builds
+node_modules/
+dist/
+.next/
+out/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# logs / OS / editors
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# original source files dropped by the client (copies live in docs/)
+/Masaqy_Kids_Profile_Complet_38.pdf
+/MASAQY_Kids_Platform_Analysis_AR.docx.pdf
+/نسخة مصدرية للشعار.ai
+/نسخة مصدرية للشعار-01.png
+test-results/
+playwright-report/
+
+# per-service generated Prisma clients
+services/*/generated/

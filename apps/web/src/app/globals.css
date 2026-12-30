@@ -1,0 +1,204 @@
+@import 'tailwindcss';
+@import '@masaqy/ui/styles.css';
+@import 'tw-animate-css';
+
+/*
+ * The site has one (light) theme. Components from 21st.dev libraries carry dark: classes; they
+ * apply only under an explicit .dark class (never set), not when the visitor's system is dark.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Variants and keyframes the shadcn/ui parts rely on (from shadcn/dist/tailwind.css, as on INVEX). */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-active {
+  &:where([data-state='active']),
+  &:where([data-active]:not([data-active='false'])) {
+    @slot;
+  }
+}
+@theme inline {
+  @keyframes accordion-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+    }
+  }
+  @keyframes accordion-up {
+    from {
+      height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+    }
+    to {
+      height: 0;
+    }
+  }
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+}
+
+/* scan the design-system source for class names */
+@source '../../../../packages/ui/src';
+
+@layer base {
+  /* full-bleed bands use 100vw; clip (not hidden) keeps sticky headers working */
+  html,
+  body {
+    overflow-x: clip;
+  }
+}
+
+@layer utilities {
+  /* a section that breaks out of the page container to the full window width */
+  .full-bleed {
+    width: 100vw;
+    margin-inline-start: calc(50% - 50vw);
+  }
+  /* the brochure's main gradient: plum to deep violet */
+  .bg-brand {
+    background-image: linear-gradient(
+      135deg,
+      var(--mk-plum-600) 0%,
+      var(--mk-violet-600) 55%,
+      var(--mk-violet-800) 100%
+    );
+  }
+  .bg-brand-soft {
+    background-image: linear-gradient(180deg, var(--mk-lilac-50) 0%, #ffffff 100%);
+  }
+  .text-gradient {
+    background-image: linear-gradient(90deg, var(--mk-aqua-400), var(--mk-sky-300));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* Animations used by the Magic UI components (from their registry entries). */
+@theme {
+  /* the surface color Magic UI components call "background" */
+  --color-background: #ffffff;
+  --color-foreground: var(--mk-ink);
+  /* shadcn/ui token names, mapped onto the brand */
+  --color-popover: #ffffff;
+  --color-popover-foreground: var(--mk-ink);
+  --color-muted: var(--mk-lilac-100);
+  --color-muted-foreground: var(--mk-ink-muted);
+  --color-border: var(--mk-line);
+  --color-ring: var(--mk-plum-500);
+
+  --animate-marquee: marquee var(--duration) infinite linear;
+  --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
+  --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
+  --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
+  --animate-shiny-text: shiny-text 8s infinite;
+  --animate-shine: shine var(--duration) infinite linear;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap)));
+    }
+  }
+  @keyframes marquee-vertical {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(calc(-100% - var(--gap)));
+    }
+  }
+  @keyframes shimmer-slide {
+    to {
+      transform: translate(calc(100cqw - 100%), 0);
+    }
+  }
+  @keyframes spin-around {
+    0% {
+      transform: translateZ(0) rotate(0);
+    }
+    15%,
+    35% {
+      transform: translateZ(0) rotate(90deg);
+    }
+    65%,
+    85% {
+      transform: translateZ(0) rotate(270deg);
+    }
+    100% {
+      transform: translateZ(0) rotate(360deg);
+    }
+  }
+  @keyframes shiny-text {
+    0%,
+    90%,
+    100% {
+      background-position: calc(-100% - var(--shiny-width)) 0;
+    }
+    30%,
+    60% {
+      background-position: calc(100% + var(--shiny-width)) 0;
+    }
+  }
+  @keyframes shine {
+    0% {
+      background-position: 0% 0%;
+    }
+    50% {
+      background-position: 100% 100%;
+    }
+    to {
+      background-position: 0% 0%;
+    }
+  }
+}
+
+/* Decorative capsules drift slowly. Every animation stops for reduced motion. */
+@keyframes mk-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--mk-tilt, -35deg));
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) rotate(var(--mk-tilt, -35deg));
+  }
+}
+@keyframes mk-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.animate-drift {
+  animation: mk-drift 9s ease-in-out infinite;
+}
+.animate-float {
+  animation: mk-float 6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-drift,
+  .animate-float,
+  .animate-marquee,
+  .animate-shimmer-slide,
+  .animate-spin-around,
+  .animate-shiny-text,
+  .animate-shine {
+    animation: none;
+  }
+}

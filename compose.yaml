@@ -1,0 +1,112 @@
+# Local development infrastructure for MASAQY Kids.
+# Usage: cp .env.example .env && docker compose up -d
+# Host ports use the 4xxxx range (below the Windows dynamic range) so they do not clash with other local projects.
+
+name: masaqy-kids
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-masaqy_kids}
+      # passed to the init script that creates one role + schema per service
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?set in .env}
+      LMS_DB_PASSWORD: ${LMS_DB_PASSWORD:?set in .env}
+      ACTIVITIES_DB_PASSWORD: ${ACTIVITIES_DB_PASSWORD:?set in .env}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?set in .env}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?set in .env}
+    ports:
+      - '${POSTGRES_HOST_PORT:-45432}:5432'
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      ['redis-server', '--requirepass', '${REDIS_PASSWORD:?set in .env}', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_HOST_PORT:-46379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD}" --no-auth-warning ping | grep PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  rabbitmq:
+    image: rabbitmq:4.0-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set in .env}
+    ports:
+      - '${RABBITMQ_HOST_PORT:-45672}:5672'
+      - '${RABBITMQ_UI_HOST_PORT:-45673}:15672'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # S3-compatible object storage (SeaweedFS). MinIO no longer publishes public images.
+  s3:
+    image: chrislusf/seaweedfs:3.80
+    restart: unless-stopped
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+    entrypoint: ['/bin/sh', '/init/start.sh']
+    ports:
+      - '${S3_HOST_PORT:-49000}:8333'
+    volumes:
+      - s3-data:/data
+      - ./infra/docker/s3:/init:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/healthz']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # one-shot job: creates the private buckets, then exits
+  s3-init:
+    image: chrislusf/seaweedfs:3.80
+    depends_on:
+      s3:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '/init/create-buckets.sh']
+    volumes:
+      - ./infra/docker/s3:/init:ro
+    restart: 'no'
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    ports:
+      - '${SMTP_HOST_PORT:-41025}:1025'
+      - '${MAILPIT_UI_HOST_PORT:-48025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pg-data:
+  redis-data:
+  rabbitmq-data:
+  s3-data:

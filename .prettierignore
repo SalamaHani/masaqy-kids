@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+coverage
+.turbo
+pnpm-lock.yaml
+docs/requirements
+*.pdf
+services/*/generated
+test-results

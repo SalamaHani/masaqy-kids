@@ -1,0 +1,200 @@
+// Identity service data (schema "identity", ADR 0002).
+// Other services reference users by id only: no cross-schema foreign keys.
+
+generator client {
+  provider = "prisma-client-js"
+  // one client per service: a shared @prisma/client would be overwritten by the other services
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  STAFF_INVITE
+}
+
+model User {
+  id                  String     @id @default(uuid()) @db.Uuid
+  /// always stored lower-cased and trimmed
+  email               String     @unique @db.VarChar(254)
+  /// E.164, e.g. +9665XXXXXXXX
+  phone               String?    @db.VarChar(20)
+  name                String     @db.VarChar(120)
+  /// null until an invited staff member sets a password
+  passwordHash        String?    @db.VarChar(255)
+  status              UserStatus @default(ACTIVE)
+  locale              String     @default("ar") @db.VarChar(5)
+  emailVerifiedAt     DateTime?  @db.Timestamptz(3)
+  termsAcceptedAt     DateTime?  @db.Timestamptz(3)
+  privacyAcceptedAt   DateTime?  @db.Timestamptz(3)
+  /// version of the terms/privacy text the user accepted
+  legalVersion        String?    @db.VarChar(20)
+  failedLoginAttempts Int        @default(0)
+  lockedUntil         DateTime?  @db.Timestamptz(3)
+  lastLoginAt         DateTime?  @db.Timestamptz(3)
+  createdAt           DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime   @updatedAt @db.Timestamptz(3)
+
+  roles    UserRole[]
+  sessions Session[]
+  tokens   OneTimeToken[]
+  children ChildProfile[]
+
+  @@index([createdAt])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(32)
+  name        String           @db.VarChar(80)
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(64)
+  description String           @db.VarChar(200)
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model UserRole {
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+/// One row per signed-in device. The refresh token is `<session id>.<secret>`;
+/// only the SHA-256 of the current secret is stored, and it changes on every refresh.
+model Session {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @db.Uuid
+  refreshTokenHash String        @db.Char(64)
+  userAgent        String?       @db.VarChar(300)
+  ip               String?       @db.VarChar(45)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  lastUsedAt       DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime      @db.Timestamptz(3)
+  revokedAt        DateTime?     @db.Timestamptz(3)
+  revokedReason    String?       @db.VarChar(40)
+  /// set when this is a child session; userId is then the owning parent
+  childId          String?       @db.Uuid
+  child            ChildProfile? @relation(fields: [childId], references: [id], onDelete: Cascade)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([childId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Single-use tokens sent by email. Only the SHA-256 hash is stored.
+model OneTimeToken {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @db.Uuid
+  purpose   TokenPurpose
+  tokenHash String       @unique @db.Char(64)
+  expiresAt DateTime     @db.Timestamptz(3)
+  usedAt    DateTime?    @db.Timestamptz(3)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+/// Append-only. A database trigger rejects UPDATE and DELETE (see migration).
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  /// null for anonymous actions (e.g. failed login for an unknown email)
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(64)
+  targetType String?  @db.VarChar(40)
+  targetId   String?  @db.VarChar(64)
+  ip         String?  @db.VarChar(45)
+  requestId  String?  @db.VarChar(128)
+  metadata   Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@index([action, createdAt])
+}
+
+enum ConsentType {
+  PUBLISH_NAME
+  PUBLISH_IMAGE
+  PUBLISH_VOICE
+  PUBLISH_WORK
+}
+
+/// A child, owned by exactly one parent account. Only what the platform needs (PDPL data minimisation):
+/// no surname, no full birth date, no photo, no contact details.
+model ChildProfile {
+  id                String          @id @default(uuid()) @db.Uuid
+  parentId          String          @db.Uuid
+  displayName       String          @db.VarChar(40)
+  /// the name printed on certificates, chosen by the parent; empty = use displayName (Step 15)
+  certificateName   String          @default("") @db.VarChar(80)
+  birthYear         Int             @db.SmallInt
+  /// KG1, KG2, KG3, G1 to G12 (optional)
+  schoolGrade       String?         @db.VarChar(4)
+  interests         String[]        @db.VarChar(32)
+  /// one of the preset avatars, never an uploaded photo
+  avatar            String          @db.VarChar(32)
+  /// kid-friendly login name, e.g. blue-fox-42 (lower-case, unique)
+  username          String          @unique @db.VarChar(40)
+  /// argon2 hash of the picture PIN; null means the child can only enter from the parent device
+  pinHash           String?         @db.VarChar(255)
+  failedPinAttempts Int             @default(0)
+  lockedUntil       DateTime?       @db.Timestamptz(3)
+  lastLoginAt       DateTime?       @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  parent            User            @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  consents          ConsentRecord[]
+  sessions          Session[]
+
+  @@index([parentId])
+}
+
+/// Append-only history of publishing decisions. The current state of a type is its latest row.
+model ConsentRecord {
+  id            String       @id @default(uuid()) @db.Uuid
+  childId       String       @db.Uuid
+  type          ConsentType
+  granted       Boolean
+  /// the parent who decided
+  actorId       String       @db.Uuid
+  policyVersion String       @db.VarChar(20)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  child         ChildProfile @relation(fields: [childId], references: [id], onDelete: Cascade)
+
+  @@index([childId, type, createdAt])
+}

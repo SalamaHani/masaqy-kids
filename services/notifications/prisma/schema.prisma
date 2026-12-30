@@ -1,0 +1,84 @@
+// Notifications service data (schema "notifications", ADR 0002 and ADR 0017).
+// The in-app inbox, outgoing emails with their retry state, and which events were already handled.
+
+generator client {
+  provider = "prisma-client-js"
+  // one client per service: a shared @prisma/client would be overwritten by the other services
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum NotificationKind {
+  PAYMENT
+  ENROLLMENT
+  CERTIFICATE
+  PROJECT
+  HOMEWORK
+  ATTENDANCE
+  REMINDER
+  SUPPORT
+}
+
+/// One message in a user's inbox. Both languages are stored; the page shows the user's own.
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  /// identity user id (cross-service, no FK)
+  userId    String           @db.Uuid
+  kind      NotificationKind
+  titleAr   String           @db.VarChar(200)
+  titleEn   String           @db.VarChar(200)
+  bodyAr    String           @db.VarChar(1000)
+  bodyEn    String           @db.VarChar(1000)
+  /// a path inside the web app, without the language prefix
+  link      String?          @db.VarChar(300)
+  readAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  /// gave up after the last attempt (lastError says why)
+  FAILED
+  /// the account is disabled or has no address: nothing was sent
+  SKIPPED
+}
+
+/// An email to send. Written with the inbox rows in one transaction; a sender loop delivers it
+/// with retries. The address and language are looked up at sending time (never stored in events),
+/// so a mail server or identity outage delays emails instead of losing them.
+model EmailDelivery {
+  id            String      @id @default(uuid()) @db.Uuid
+  /// what caused it: an event id, or "reminder:<session>:<enrollment>"
+  sourceKey     String      @db.VarChar(120)
+  /// "user:<identity id>", or a team address for staff alerts
+  recipient     String      @db.VarChar(260)
+  /// title, body (ar/en) and link; rendered in the recipient's language when sent
+  content       Json
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime    @default(now()) @db.Timestamptz(3)
+  lastError     String      @default("") @db.VarChar(300)
+  sentAt        DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+
+  /// one email per cause and recipient, even when an event arrives twice
+  @@unique([sourceKey, recipient])
+  @@index([status, nextAttemptAt])
+}
+
+/// Events and reminders already handled: makes at-least-once delivery act exactly once.
+model ProcessedEvent {
+  /// the event id, or "reminder:<session>:<enrollment>"
+  key         String   @id @db.VarChar(120)
+  type        String   @db.VarChar(60)
+  processedAt DateTime @default(now()) @db.Timestamptz(3)
+}

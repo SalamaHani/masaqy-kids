@@ -1,0 +1,180 @@
+/*
+ * MASAQY Kids design tokens (Tailwind CSS v4).
+ * Import after `@import "tailwindcss";` in the app stylesheet.
+ *
+ * Colors come from the logo: plum (the "7" mark), blue and sky (the capsule).
+ * Surfaces change size and density, never the brand:
+ *   data-surface="site"   public website (default)
+ *   data-surface="parent" parent dashboard
+ *   data-surface="kids"   kids space + Smart Learning Center (bigger, rounder, touch-first)
+ *   data-surface="staff"  trainer + admin dashboards (denser)
+ * All spacing in components uses logical properties (ps/pe/ms/me/start/end) so RTL and LTR both work.
+ */
+
+:root {
+  /* type: same as the INVEX website (Latin first on English pages) */
+  --mk-font-sans: var(--font-dm-sans), var(--font-cairo), ui-sans-serif, system-ui, sans-serif;
+  --mk-font-heading: var(--font-outfit), var(--font-cairo), ui-sans-serif, system-ui, sans-serif;
+
+  /* brand */
+  --mk-plum-50: #f7eff8;
+  --mk-plum-100: #eddcf0;
+  --mk-plum-200: #dab6e0;
+  --mk-plum-500: #9a3ea3;
+  --mk-plum-600: #7e2a86; /* logo plum */
+  --mk-plum-700: #66206d;
+  --mk-plum-900: #3a1240;
+
+  --mk-blue-50: #eaf4fb;
+  --mk-blue-100: #d3e8f6;
+  --mk-blue-500: #2384c6; /* logo blue */
+  --mk-blue-600: #1b6ea8;
+  --mk-blue-700: #165a8a;
+
+  /* from the client brochure: the gradient runs plum to violet, accents in bright aqua */
+  --mk-violet-600: #5b2c91;
+  --mk-violet-800: #36195f;
+  --mk-aqua-400: #3dbbeb;
+  --mk-aqua-500: #1ea6dd;
+  --mk-lilac-50: #f7f0f9;
+  --mk-lilac-100: #efe2f3;
+
+  --mk-sky-200: #c9e8f9;
+  --mk-sky-300: #9ad2f2; /* logo light blue */
+
+  /* kid accents: achievements and play (used sparingly) */
+  --mk-sun-300: #ffd86b;
+  --mk-sun-400: #ffc845;
+  --mk-sun-700: #8a5a00;
+
+  /* neutrals: cool, tinted toward plum (no pure grey, no cream) */
+  --mk-ink: #241a33;
+  --mk-ink-soft: #4d4360;
+  --mk-ink-muted: #6e6680;
+  --mk-line: #e4e0ec;
+  --mk-line-strong: #cbc4d8;
+  --mk-paper: #fbfafe;
+  --mk-white: #ffffff;
+
+  /* status */
+  --mk-success: #1f8a5c;
+  --mk-success-bg: #e5f5ed;
+  --mk-warning: #a15c00;
+  --mk-warning-bg: #fff3dd;
+  --mk-danger: #c43838;
+  --mk-danger-bg: #fdeaea;
+
+  /* surface-dependent scale (site defaults) */
+  --mk-text-base: 1rem;
+  --mk-radius-control: 999px; /* the capsule */
+  --mk-radius-card: 1.25rem;
+  --mk-control-h: 2.75rem;
+  --mk-gap: 1rem;
+}
+
+/* Arabic pages lead with Cairo; Latin runs inside them fall back to DM Sans / Outfit */
+:root:lang(ar) {
+  --mk-font-sans: var(--font-cairo), var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --mk-font-heading: var(--font-cairo), var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+}
+
+[data-surface='parent'] {
+  --mk-radius-card: 1rem;
+}
+
+[data-surface='kids'] {
+  --mk-text-base: 1.25rem;
+  --mk-radius-card: 2rem;
+  --mk-control-h: 3.75rem; /* ≥ 56px touch targets for small hands */
+  --mk-gap: 1.5rem;
+}
+
+[data-surface='staff'] {
+  --mk-text-base: 0.9375rem;
+  --mk-radius-control: 0.625rem;
+  --mk-radius-card: 0.75rem;
+  --mk-control-h: 2.5rem;
+  --mk-gap: 0.75rem;
+}
+
+@theme inline {
+  --color-plum-50: var(--mk-plum-50);
+  --color-plum-100: var(--mk-plum-100);
+  --color-plum-200: var(--mk-plum-200);
+  --color-plum-500: var(--mk-plum-500);
+  --color-plum-600: var(--mk-plum-600);
+  --color-plum-700: var(--mk-plum-700);
+  --color-plum-900: var(--mk-plum-900);
+  --color-blue-50: var(--mk-blue-50);
+  --color-blue-100: var(--mk-blue-100);
+  --color-blue-500: var(--mk-blue-500);
+  --color-blue-600: var(--mk-blue-600);
+  --color-blue-700: var(--mk-blue-700);
+  --color-violet-600: var(--mk-violet-600);
+  --color-violet-800: var(--mk-violet-800);
+  --color-aqua-400: var(--mk-aqua-400);
+  --color-aqua-500: var(--mk-aqua-500);
+  --color-lilac-50: var(--mk-lilac-50);
+  --color-lilac-100: var(--mk-lilac-100);
+  --color-sky-200: var(--mk-sky-200);
+  --color-sky-300: var(--mk-sky-300);
+  --color-sun-300: var(--mk-sun-300);
+  --color-sun-400: var(--mk-sun-400);
+  --color-sun-700: var(--mk-sun-700);
+  --color-ink: var(--mk-ink);
+  --color-ink-soft: var(--mk-ink-soft);
+  --color-ink-muted: var(--mk-ink-muted);
+  --color-line: var(--mk-line);
+  --color-line-strong: var(--mk-line-strong);
+  --color-paper: var(--mk-paper);
+  --color-success: var(--mk-success);
+  --color-success-bg: var(--mk-success-bg);
+  --color-warning: var(--mk-warning);
+  --color-warning-bg: var(--mk-warning-bg);
+  --color-danger: var(--mk-danger);
+  --color-danger-bg: var(--mk-danger-bg);
+
+  --radius-control: var(--mk-radius-control);
+  --radius-card: var(--mk-radius-card);
+  --spacing-control: var(--mk-control-h);
+  --spacing-gap: var(--mk-gap);
+
+  /* fonts are injected by next/font as CSS variables on <html> */
+  --font-sans: var(--mk-font-sans);
+  --font-play: var(--mk-font-heading);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--mk-paper);
+    color: var(--mk-ink);
+    font-family: var(--font-sans);
+    font-size: var(--mk-text-base);
+    line-height: 1.7; /* Arabic needs more leading than Latin */
+    text-rendering: optimizeLegibility;
+  }
+  :lang(en) body,
+  body:lang(en) {
+    line-height: 1.6;
+  }
+  [data-surface] {
+    font-size: var(--mk-text-base);
+  }
+  :focus-visible {
+    outline: 3px solid var(--mk-blue-500);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

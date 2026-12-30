@@ -1,0 +1,120 @@
+// Billing service data (schema "billing", ADR 0002 and ADR 0016).
+// Orders, payment attempts with Moyasar, webhook receipts and refunds. No card data is ever stored:
+// the parent pays on Moyasar's hosted page; we keep only Moyasar's ids and the outcome.
+
+generator client {
+  provider = "prisma-client-js"
+  // one client per service: a shared @prisma/client would be overwritten by the other services
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+/// pending, paid, failed, cancelled, refunded (requirements §10)
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  MOYASAR
+  /// a free course: no payment, the place is confirmed at once
+  FREE
+}
+
+/// One parent buying one place in one group for one child.
+model Order {
+  id                     String          @id @default(uuid()) @db.Uuid
+  /// receipt number, given when the order is paid (MK-2026-000001)
+  number                 String?         @unique @db.VarChar(20)
+  /// identity ids (cross-service, no FK)
+  parentId               String          @db.Uuid
+  childId                String          @db.Uuid
+  childName              String          @db.VarChar(80)
+  /// catalog-lms ids (cross-service, no FK)
+  cohortId               String          @db.Uuid
+  enrollmentId           String          @unique @db.Uuid
+  courseSlug             String          @db.VarChar(80)
+  courseNameAr           String          @db.VarChar(120)
+  courseNameEn           String          @db.VarChar(120)
+  programNameAr          String          @db.VarChar(120)
+  programNameEn          String          @db.VarChar(120)
+  cohortStartsAt         DateTime?       @db.Timestamptz(3)
+  /// the price from the course service at checkout, in halalas; never from the browser
+  amountHalalas          Int
+  currency               String          @default("SAR") @db.Char(3)
+  status                 OrderStatus     @default(PENDING)
+  provider               PaymentProvider
+  /// Moyasar invoice (hosted payment page) and the payment that paid it
+  providerInvoiceId      String?         @unique @db.VarChar(64)
+  checkoutUrl            String?         @db.VarChar(500)
+  providerPaymentId      String?         @unique @db.VarChar(64)
+  /// the parent accepted the terms (version) before paying
+  termsVersion           String          @db.VarChar(20)
+  termsAcceptedAt        DateTime        @db.Timestamptz(3)
+  /// the seat is held until then; afterwards the order is cancelled if still unpaid
+  expiresAt              DateTime        @db.Timestamptz(3)
+  paidAt                 DateTime?       @db.Timestamptz(3)
+  /// set once the course service has turned the held seat into a real place
+  enrollmentConfirmedAt  DateTime?       @db.Timestamptz(3)
+  failedAt               DateTime?       @db.Timestamptz(3)
+  cancelledAt            DateTime?       @db.Timestamptz(3)
+  refundedAt             DateTime?       @db.Timestamptz(3)
+  /// why it was cancelled, failed or refunded (staff reason or a system code)
+  statusReason           String          @default("") @db.VarChar(300)
+  refundedBy             String?         @db.Uuid
+  createdAt              DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId, createdAt])
+  @@index([status, expiresAt])
+  @@index([cohortId])
+}
+
+/// Each Moyasar webhook is processed once: its event id is unique (idempotency).
+model WebhookEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  providerEventId String    @unique @db.VarChar(64)
+  type            String    @db.VarChar(40)
+  live            Boolean
+  orderId         String?   @db.Uuid
+  receivedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt     DateTime? @db.Timestamptz(3)
+}
+
+/// Append-only record of money-related actions (ADR 0005).
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  action     String   @db.VarChar(80)
+  actorId    String?  @db.Uuid
+  targetType String?  @db.VarChar(40)
+  targetId   String?  @db.Uuid
+  metadata   Json?
+  ip         String?  @db.VarChar(64)
+  requestId  String?  @db.VarChar(64)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+/// Transactional outbox (Step 17, ADR 0017): written in the same transaction as the change it
+/// describes; a relay publishes it to RabbitMQ and stamps publishedAt.
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  type        String    @db.VarChar(60)
+  payload     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  lastError   String    @default("") @db.VarChar(300)
+
+  @@index([publishedAt, createdAt])
+}

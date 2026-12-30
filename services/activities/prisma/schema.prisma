@@ -1,0 +1,194 @@
+// Activities service data (schema "activities", ADR 0002 and ADR 0018).
+// Smart Center sessions, Smart Coloring categories and templates, and children's saved artwork.
+// The activities themselves are code (the registry in @masaqy/contracts), not rows.
+
+generator client {
+  provider = "prisma-client-js"
+  // one client per service: a shared @prisma/client would be overwritten by the other services
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+/// One sitting with one activity. Duration is reported by the player and capped by the clock.
+model ActivitySession {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// identity ids (cross-service, no FK)
+  childId     String   @db.Uuid
+  parentId    String   @db.Uuid
+  /// a slug from the registry in @masaqy/contracts
+  activity    String   @db.VarChar(40)
+  startedAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  durationSec Int      @default(0)
+  completed   Boolean  @default(false)
+  level       Int?     @db.SmallInt
+  score       Int?
+
+  @@index([childId, startedAt(sort: Desc)])
+  @@index([activity, startedAt])
+}
+
+model ColoringCategory {
+  id        String             @id @default(uuid()) @db.Uuid
+  slug      String             @unique @db.VarChar(40)
+  nameAr    String             @db.VarChar(60)
+  nameEn    String             @db.VarChar(60)
+  /// a lucide icon name the web app maps to a component
+  icon      String             @default("Palette") @db.VarChar(30)
+  sortOrder Int                @default(0)
+  templates ColoringTemplate[]
+}
+
+/// A drawing to colour. `art` holds shapes parsed from the uploaded SVG (never the SVG itself).
+model ColoringTemplate {
+  id         String           @id @default(uuid()) @db.Uuid
+  categoryId String           @db.Uuid
+  titleAr    String           @db.VarChar(80)
+  titleEn    String           @db.VarChar(80)
+  art        Json
+  ageMin     Int              @db.SmallInt
+  ageMax     Int              @db.SmallInt
+  /// false: for children with a place in a group (the academy's members)
+  isFree     Boolean          @default(true)
+  published  Boolean          @default(false)
+  sortOrder  Int              @default(0)
+  createdBy  String?          @db.Uuid
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @db.Timestamptz(3)
+  category   ColoringCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  artworks   Artwork[]
+
+  @@index([categoryId, published, sortOrder])
+}
+
+enum ArtworkKind {
+  COLORING
+  STUDIO
+}
+
+/// A child's saved work: the PNG in the private "artwork" bucket and the editable state here.
+/// Never published (requirements §5.2).
+model Artwork {
+  id         String            @id @default(uuid()) @db.Uuid
+  childId    String            @db.Uuid
+  parentId   String            @db.Uuid
+  kind       ArtworkKind
+  templateId String?           @db.Uuid
+  title      String            @db.VarChar(80)
+  fileKey    String            @db.VarChar(120)
+  sizeBytes  Int
+  state      Json
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  template   ColoringTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([childId, updatedAt(sort: Desc)])
+  @@index([parentId])
+}
+
+/// A child's best result for one level, experiment or story (Step 19). Stars and score only grow.
+model ActivityResult {
+  id               String   @id @default(uuid()) @db.Uuid
+  childId          String   @db.Uuid
+  parentId         String   @db.Uuid
+  activity         String   @db.VarChar(40)
+  /// "1"…"n" for levels, an experiment slug, or a story id
+  key              String   @db.VarChar(64)
+  stars            Int      @db.SmallInt
+  bestScore        Int      @default(0)
+  plays            Int      @default(1)
+  firstCompletedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([childId, activity, key])
+}
+
+/// An interactive story (§5.8). `content` holds pages, choices and questions (validated on write).
+model Story {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique @db.VarChar(60)
+  titleAr   String   @db.VarChar(80)
+  titleEn   String   @db.VarChar(80)
+  summaryAr String   @db.VarChar(300)
+  summaryEn String   @db.VarChar(300)
+  ageMin    Int      @db.SmallInt
+  ageMax    Int      @db.SmallInt
+  isFree    Boolean  @default(true)
+  published Boolean  @default(false)
+  sortOrder Int      @default(0)
+  content   Json
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([published, sortOrder])
+}
+
+/// Staff changes to templates, categories and stories (append-only).
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  action     String   @db.VarChar(80)
+  actorId    String?  @db.Uuid
+  targetType String?  @db.VarChar(40)
+  targetId   String?  @db.Uuid
+  metadata   Json?
+  ip         String?  @db.VarChar(64)
+  requestId  String?  @db.VarChar(64)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}
+
+// ---------- coloring book maker ----------
+
+/// The parent's photo of a child, used only to draw the child's face into their coloring books.
+/// Uploaded by the parent (never by the child), kept in the private "artwork" bucket.
+model FacePhoto {
+  childId   String   @id @db.Uuid
+  parentId  String   @db.Uuid
+  fileKey   String   @db.VarChar(120)
+  mimeType  String   @db.VarChar(20)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId])
+}
+
+/// A child's AI-drawn coloring book. Pages are drawn one by one by an in-process queue.
+model ColoringBook {
+  id        String             @id @default(uuid()) @db.Uuid
+  childId   String             @db.Uuid
+  parentId  String             @db.Uuid
+  title     String             @db.VarChar(60)
+  idea      String             @db.VarChar(400)
+  style     String             @db.VarChar(20)
+  useFace   Boolean            @default(false)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
+  pages     ColoringBookPage[]
+
+  @@index([childId, createdAt(sort: Desc)])
+}
+
+model ColoringBookPage {
+  id         String       @id @default(uuid()) @db.Uuid
+  bookId     String       @db.Uuid
+  n          Int          @db.SmallInt
+  prompt     String       @db.VarChar(300)
+  /// PENDING | DRAWING | READY | FAILED
+  status     String       @default("PENDING") @db.VarChar(10)
+  imageKey   String?      @db.VarChar(120)
+  coloredKey String?      @db.VarChar(120)
+  version    Int          @default(0)
+  error      String?      @db.VarChar(200)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+  book       ColoringBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, n])
+  @@index([status])
+}

@@ -1,0 +1,785 @@
+// Catalog & LMS service data (schema "lms", ADR 0002).
+// Step 7: website content (CMS), media library and public forms. Programs/courses/cohorts arrive in Steps 9-11.
+
+generator client {
+  provider = "prisma-client-js"
+  // one client per service: a shared @prisma/client would be overwritten by the other services
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum SectionType {
+  HERO
+  TEXT
+  CARDS
+  CTA
+}
+
+enum FaqCategory {
+  GENERAL
+  REGISTRATION
+  COURSES
+  PROGRESS
+  CERTIFICATES
+  PARTNERSHIPS
+  CONTACT
+}
+
+enum InstitutionType {
+  SCHOOL
+  NURSERY
+  TRAINING_CENTER
+  OTHER
+}
+
+enum ContactTopic {
+  GENERAL
+  REGISTRATION
+  PAYMENT
+  TECHNICAL
+  PARTNERSHIP
+  OTHER
+}
+
+enum RequestStatus {
+  NEW
+  IN_PROGRESS
+  CLOSED
+}
+
+/// A site page. The set of pages is fixed (they map to routes); everything inside is editable.
+model Page {
+  key           String    @id @db.VarChar(32)
+  titleAr       String    @db.VarChar(120)
+  titleEn       String    @db.VarChar(120)
+  descriptionAr String    @db.VarChar(300)
+  descriptionEn String    @db.VarChar(300)
+  published     Boolean   @default(true)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  /// identity user id of the last editor
+  updatedBy     String?   @db.Uuid
+  sections      Section[]
+}
+
+model Section {
+  id        String      @id @default(uuid()) @db.Uuid
+  pageKey   String      @db.VarChar(32)
+  /// stable name inside the page, e.g. "hero", "values"
+  key       String      @db.VarChar(40)
+  type      SectionType
+  position  Int
+  visible   Boolean     @default(true)
+  /// validated per type by the service (see src/cms/section-content.ts)
+  content   Json
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+  page      Page        @relation(fields: [pageKey], references: [key], onDelete: Cascade)
+
+  @@unique([pageKey, key])
+  @@index([pageKey, position])
+}
+
+model FaqItem {
+  id         String      @id @default(uuid()) @db.Uuid
+  category   FaqCategory
+  questionAr String      @db.VarChar(300)
+  questionEn String      @db.VarChar(300)
+  answerAr   String      @db.VarChar(3000)
+  answerEn   String      @db.VarChar(3000)
+  position   Int         @default(0)
+  published  Boolean     @default(false)
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([category, position])
+}
+
+/// Single row (id = 1): contact details and social links shown in the footer and contact page.
+model SiteSetting {
+  id        Int      @id @default(1)
+  data      Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updatedBy String?  @db.Uuid
+}
+
+/// An uploaded image. The file lives in the private "cms-media" bucket and is served by this service.
+model MediaAsset {
+  id        String   @id @default(uuid()) @db.Uuid
+  objectKey String   @unique @db.VarChar(200)
+  mime      String   @db.VarChar(40)
+  size      Int
+  width     Int?
+  height    Int?
+  altAr     String   @db.VarChar(200)
+  altEn     String   @db.VarChar(200)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdBy String   @db.Uuid
+
+  @@index([createdAt])
+}
+
+/// "Partnership request" form for schools and nurseries (requirements section 4.7).
+model PartnershipRequest {
+  id              String          @id @default(uuid()) @db.Uuid
+  institutionName String          @db.VarChar(150)
+  institutionType InstitutionType
+  city            String          @db.VarChar(80)
+  contactName     String          @db.VarChar(120)
+  phone           String          @db.VarChar(20)
+  email           String          @db.VarChar(254)
+  approxChildren  Int
+  ageGroups       String[]        @db.VarChar(8)
+  programType     String          @db.VarChar(120)
+  message         String          @db.VarChar(2000)
+  status          RequestStatus   @default(NEW)
+  /// internal notes of the academy team, never shown to the requester
+  notes           String?         @db.VarChar(4000)
+  ip              String?         @db.VarChar(45)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+}
+
+/// Contact form (requirements section 4.10).
+model ContactMessage {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String        @db.VarChar(120)
+  email     String        @db.VarChar(254)
+  phone     String?       @db.VarChar(20)
+  topic     ContactTopic
+  message   String        @db.VarChar(3000)
+  status    RequestStatus @default(NEW)
+  notes     String?       @db.VarChar(4000)
+  ip        String?       @db.VarChar(45)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+}
+
+/// Append-only record of staff changes in this service (trigger in the migration).
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(64)
+  targetType String?  @db.VarChar(40)
+  targetId   String?  @db.VarChar(64)
+  ip         String?  @db.VarChar(45)
+  requestId  String?  @db.VarChar(128)
+  metadata   Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+}
+
+// ---------------------------------------------------------------------------
+// Catalog (Step 9). Program = educational path; Course = a training experience inside it.
+// Lists of localized items ({ar, en}) are JSON validated by the service (src/catalog/catalog.schemas.ts).
+// ---------------------------------------------------------------------------
+
+enum ProgramField {
+  AI
+  ROBOTICS
+  CODING
+  ENGINEERING
+  SCIENCE
+  GAMES
+  ENTREPRENEURSHIP
+  FUTURE_TECH
+}
+
+enum Level {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  ALL_LEVELS
+}
+
+enum CohortStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum LessonType {
+  VIDEO
+  TEXT
+  FILE
+  LIVE
+  QUIZ
+  ACTIVITY
+}
+
+enum EnrollmentStatus {
+  /// a seat held while the parent pays online (Step 16); released if the payment does not arrive
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum EnrollmentSource {
+  MANUAL
+  PAYMENT
+}
+
+enum ProgressStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum QuestionKind {
+  SINGLE
+  MULTIPLE
+  MATCHING
+  ORDERING
+  SHORT
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  REVIEWED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  EXCUSED
+}
+
+enum ProjectCategory {
+  ROBOTICS
+  AI
+  CODING
+  ENGINEERING
+  SCIENCE
+  INVENTIONS
+  CREATIVE
+}
+
+enum ProjectStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum DeliveryMode {
+  IN_PERSON
+  ONLINE
+  HYBRID
+}
+
+model Program {
+  id             String       @id @default(uuid()) @db.Uuid
+  /// public address: /programs/<slug>
+  slug           String       @unique @db.VarChar(80)
+  field          ProgramField
+  level          Level        @default(ALL_LEVELS)
+  ageMin         Int          @db.SmallInt
+  ageMax         Int          @db.SmallInt
+  nameAr         String       @db.VarChar(120)
+  nameEn         String       @db.VarChar(120)
+  summaryAr      String       @db.VarChar(400)
+  summaryEn      String       @db.VarChar(400)
+  descriptionAr  String       @default("") @db.VarChar(6000)
+  descriptionEn  String       @default("") @db.VarChar(6000)
+  /// [{title:{ar,en}, body:{ar,en}, ageMin?, ageMax?}]
+  pathway        Json         @default("[]")
+  /// [{ar,en}]
+  projects       Json         @default("[]")
+  /// [{ar,en}] learning units
+  modules        Json         @default("[]")
+  tools          String[]     @default([]) @db.VarChar(60)
+  methodAr       String       @default("") @db.VarChar(2000)
+  methodEn       String       @default("") @db.VarChar(2000)
+  requirementsAr String       @default("") @db.VarChar(2000)
+  requirementsEn String       @default("") @db.VarChar(2000)
+  totalHours     Int?         @db.SmallInt
+  imageId        String?      @db.Uuid
+  featured       Boolean      @default(false)
+  published      Boolean      @default(false)
+  position       Int          @default(0)
+  publishedAt    DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  courses        Course[]
+
+  @@index([published, field])
+  @@index([published, featured, position])
+}
+
+model Course {
+  id                   String         @id @default(uuid()) @db.Uuid
+  /// public address: /courses/<slug>
+  slug                 String         @unique @db.VarChar(80)
+  programId            String         @db.Uuid
+  level                Level
+  ageMin               Int            @db.SmallInt
+  ageMax               Int            @db.SmallInt
+  nameAr               String         @db.VarChar(120)
+  nameEn               String         @db.VarChar(120)
+  summaryAr            String         @db.VarChar(400)
+  summaryEn            String         @db.VarChar(400)
+  descriptionAr        String         @default("") @db.VarChar(6000)
+  descriptionEn        String         @default("") @db.VarChar(6000)
+  /// [{ar,en}]
+  objectives           Json           @default("[]")
+  /// [{ar,en}]
+  skills               Json           @default("[]")
+  prerequisitesAr      String         @default("") @db.VarChar(1000)
+  prerequisitesEn      String         @default("") @db.VarChar(1000)
+  sessionsCount        Int            @db.SmallInt
+  sessionMinutes       Int            @db.SmallInt
+  durationWeeks        Int            @db.SmallInt
+  deliveryMode         DeliveryMode
+  /// price in halalas (1 SAR = 100); integers avoid rounding errors
+  priceHalalas         Int
+  cancellationPolicyAr String         @default("") @db.VarChar(3000)
+  cancellationPolicyEn String         @default("") @db.VarChar(3000)
+  imageId              String?        @db.Uuid
+  featured             Boolean        @default(false)
+  published            Boolean        @default(false)
+  position             Int            @default(0)
+  publishedAt          DateTime?      @db.Timestamptz(3)
+  createdAt            DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime       @updatedAt @db.Timestamptz(3)
+  /// a program with courses cannot be deleted (Restrict)
+  program              Program        @relation(fields: [programId], references: [id], onDelete: Restrict)
+  /// a course with cohorts cannot be deleted (Restrict)
+  cohorts              Cohort[]
+  modules              CourseModule[]
+
+  @@index([programId])
+  @@index([published, level])
+}
+
+/// One scheduled group of a course: dates, seats, trainer, registration window.
+model Cohort {
+  id                 String          @id @default(uuid()) @db.Uuid
+  courseId           String          @db.Uuid
+  /// identity user with the TRAINER role (cross-service id, no FK); name kept for public display
+  trainerId          String?         @db.Uuid
+  trainerName        String          @default("") @db.VarChar(120)
+  locationAr         String          @default("") @db.VarChar(300)
+  locationEn         String          @default("") @db.VarChar(300)
+  capacity           Int             @db.SmallInt
+  /// taken by paid enrollments (Step 16), changed only with atomic updates
+  seatsTaken         Int             @default(0) @db.SmallInt
+  enrollmentOpensAt  DateTime?       @db.Timestamptz(3)
+  enrollmentClosesAt DateTime?       @db.Timestamptz(3)
+  /// manual "close registration" switch
+  enrollmentClosed   Boolean         @default(false)
+  status             CohortStatus    @default(ACTIVE)
+  published          Boolean         @default(false)
+  /// nominal weekly pattern, for display ("Sun and Tue at 16:00")
+  weekdays           Int[]           @db.SmallInt
+  startTime          String          @db.VarChar(5)
+  /// first and last session, kept in sync with the sessions in the same transaction
+  startsAt           DateTime?       @db.Timestamptz(3)
+  endsAt             DateTime?       @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
+  course             Course          @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  sessions           CohortSession[]
+  enrollments        Enrollment[]
+  assignments        Assignment[]
+
+  @@index([courseId, startsAt])
+  @@index([trainerId])
+  @@index([published, status, startsAt])
+}
+
+model CohortSession {
+  id         String       @id @default(uuid()) @db.Uuid
+  cohortId   String       @db.Uuid
+  /// 1-based order in the generated schedule
+  index      Int          @db.SmallInt
+  startsAt   DateTime     @db.Timestamptz(3)
+  minutes    Int          @db.SmallInt
+  createdAt  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+  cohort     Cohort       @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  /// once attendance is taken the session cannot be regenerated, only moved (Step 14)
+  attendance Attendance[]
+
+  @@unique([cohortId, index])
+  @@index([startsAt])
+}
+
+/// An ordered chapter of a course.
+model CourseModule {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @db.Uuid
+  titleAr   String   @db.VarChar(150)
+  titleEn   String   @default("") @db.VarChar(150)
+  summaryAr String   @default("") @db.VarChar(600)
+  summaryEn String   @default("") @db.VarChar(600)
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons   Lesson[]
+
+  @@index([courseId, position])
+}
+
+model Lesson {
+  id              String           @id @default(uuid()) @db.Uuid
+  moduleId        String           @db.Uuid
+  type            LessonType
+  titleAr         String           @db.VarChar(150)
+  titleEn         String           @default("") @db.VarChar(150)
+  /// TEXT lessons: the lesson; other types: instructions
+  bodyAr          String           @default("") @db.VarChar(20000)
+  bodyEn          String           @default("") @db.VarChar(20000)
+  /// VIDEO and FILE lessons
+  fileId          String?          @db.Uuid
+  /// LIVE lessons: https link on an allow-listed meeting host
+  liveUrl         String?          @db.VarChar(500)
+  liveAt          DateTime?        @db.Timestamptz(3)
+  durationMinutes Int?             @db.SmallInt
+  position        Int              @default(0)
+  published       Boolean          @default(false)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  module          CourseModule     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  /// a file in use cannot be deleted
+  file            LessonFile?      @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  progress        LessonProgress[]
+  quiz            Quiz?
+
+  @@index([moduleId, position])
+  @@index([fileId])
+}
+
+/// Private lesson material in the lms-media bucket, streamed only to staff and enrolled children.
+model LessonFile {
+  id         String         @id @default(uuid()) @db.Uuid
+  key        String         @unique @db.VarChar(200)
+  name       String         @db.VarChar(200)
+  mime       String         @db.VarChar(60)
+  size       Int
+  uploadedBy String         @db.Uuid
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  lessons    Lesson[]
+  questions  QuizQuestion[]
+}
+
+/// A child in a cohort. Created by staff now (MANUAL) and by checkout in Step 16 (PAYMENT).
+model Enrollment {
+  id            String           @id @default(uuid()) @db.Uuid
+  /// identity ids (cross-service, no FK)
+  childId       String           @db.Uuid
+  parentId      String           @db.Uuid
+  childName     String           @db.VarChar(80)
+  cohortId      String           @db.Uuid
+  status        EnrollmentStatus @default(ACTIVE)
+  source        EnrollmentSource
+  /// PENDING only: when the held seat is given back
+  holdExpiresAt DateTime?        @db.Timestamptz(3)
+  /// the billing order that paid for (or is paying for) this seat; cross-service id, no FK
+  orderId       String?          @unique @db.Uuid
+  createdBy     String?          @db.Uuid
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @db.Timestamptz(3)
+  cohort        Cohort           @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  progress      LessonProgress[]
+  attempts      QuizAttempt[]
+  submissions   Submission[]
+  attendance    Attendance[]
+  certificate   Certificate?
+
+  @@unique([childId, cohortId])
+  @@index([cohortId, status])
+  @@index([childId, status])
+  @@index([parentId])
+}
+
+model LessonProgress {
+  id           String         @id @default(uuid()) @db.Uuid
+  enrollmentId String         @db.Uuid
+  lessonId     String         @db.Uuid
+  status       ProgressStatus
+  /// last watched second of a video, to resume
+  positionSec  Int            @default(0)
+  startedAt    DateTime       @default(now()) @db.Timestamptz(3)
+  completedAt  DateTime?      @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+  enrollment   Enrollment     @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson       Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+  @@index([lessonId])
+}
+
+/// The questions of a QUIZ lesson.
+model Quiz {
+  id          String         @id @default(uuid()) @db.Uuid
+  lessonId    String         @unique @db.Uuid
+  passPercent Int            @default(60) @db.SmallInt
+  /// null = unlimited
+  maxAttempts Int?           @db.SmallInt
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  lesson      Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions   QuizQuestion[]
+  attempts    QuizAttempt[]
+}
+
+model QuizQuestion {
+  id          String       @id @default(uuid()) @db.Uuid
+  quizId      String       @db.Uuid
+  position    Int          @db.SmallInt
+  kind        QuestionKind
+  promptAr    String       @db.VarChar(500)
+  promptEn    String       @default("") @db.VarChar(500)
+  /// an image from the lesson files (an "image question")
+  imageFileId String?      @db.Uuid
+  points      Int          @default(1) @db.SmallInt
+  /// options and answer key, validated per kind by the service
+  content     Json
+  quiz        Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  imageFile   LessonFile?  @relation(fields: [imageFileId], references: [id], onDelete: Restrict)
+
+  @@unique([quizId, position])
+  @@index([imageFileId])
+}
+
+/// One graded try. Results are a snapshot, so editing a quiz later never changes past scores.
+model QuizAttempt {
+  id           String     @id @default(uuid()) @db.Uuid
+  quizId       String     @db.Uuid
+  enrollmentId String     @db.Uuid
+  number       Int        @db.SmallInt
+  answers      Json
+  results      Json
+  score        Int        @db.SmallInt
+  maxScore     Int        @db.SmallInt
+  percent      Int        @db.SmallInt
+  passed       Boolean
+  submittedAt  DateTime   @default(now()) @db.Timestamptz(3)
+  quiz         Quiz       @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, quizId, number])
+  @@index([quizId])
+}
+
+/// Homework for one group, posted by staff (an admin or the trainer of the group).
+model Assignment {
+  id             String       @id @default(uuid()) @db.Uuid
+  cohortId       String       @db.Uuid
+  titleAr        String       @db.VarChar(150)
+  titleEn        String       @default("") @db.VarChar(150)
+  instructionsAr String       @default("") @db.VarChar(6000)
+  instructionsEn String       @default("") @db.VarChar(6000)
+  dueAt          DateTime?    @db.Timestamptz(3)
+  maxScore       Int          @default(10) @db.SmallInt
+  published      Boolean      @default(false)
+  createdBy      String       @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  cohort         Cohort       @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  submissions    Submission[]
+
+  @@index([cohortId, published])
+}
+
+model Submission {
+  id           String           @id @default(uuid()) @db.Uuid
+  assignmentId String           @db.Uuid
+  enrollmentId String           @db.Uuid
+  text         String           @default("") @db.VarChar(6000)
+  status       SubmissionStatus @default(SUBMITTED)
+  late         Boolean          @default(false)
+  score        Int?             @db.SmallInt
+  feedback     String           @default("") @db.VarChar(3000)
+  submittedAt  DateTime         @default(now()) @db.Timestamptz(3)
+  reviewedAt   DateTime?        @db.Timestamptz(3)
+  reviewerId   String?          @db.Uuid
+  assignment   Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  enrollment   Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  files        SubmissionFile[]
+
+  @@unique([assignmentId, enrollmentId])
+  @@index([enrollmentId])
+}
+
+/// A private file of a child (submissions bucket). Unattached until the submission is sent.
+model SubmissionFile {
+  id           String      @id @default(uuid()) @db.Uuid
+  key          String      @unique @db.VarChar(200)
+  name         String      @db.VarChar(200)
+  mime         String      @db.VarChar(60)
+  size         Int
+  /// identity child id (cross-service)
+  childId      String      @db.Uuid
+  submissionId String?     @db.Uuid
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([childId])
+  @@index([submissionId])
+}
+
+/// One child at one class session, marked by the group's trainer (or an admin).
+model Attendance {
+  id           String           @id @default(uuid()) @db.Uuid
+  sessionId    String           @db.Uuid
+  enrollmentId String           @db.Uuid
+  status       AttendanceStatus
+  /// short private note for staff ("came 10 minutes late")
+  note         String           @default("") @db.VarChar(300)
+  markedBy     String           @db.Uuid
+  markedAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(3)
+  session      CohortSession    @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  enrollment   Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, enrollmentId])
+  @@index([enrollmentId])
+}
+
+/// A course certificate (Step 15). Texts are a snapshot taken at issue time, so renaming a course
+/// later never changes a certificate already given. The PDF is rendered from this row on demand.
+model Certificate {
+  id            String     @id @default(uuid()) @db.Uuid
+  enrollmentId  String     @unique @db.Uuid
+  /// public verification code, e.g. MK-7F3K-9QPX
+  code          String     @unique @db.VarChar(16)
+  childId       String     @db.Uuid
+  parentId      String     @db.Uuid
+  /// the parent's chosen certificate name (identity), or the display name
+  childName     String     @db.VarChar(80)
+  courseNameAr  String     @db.VarChar(120)
+  courseNameEn  String     @db.VarChar(120)
+  programNameAr String     @db.VarChar(120)
+  programNameEn String     @db.VarChar(120)
+  /// planned teaching hours (sessions x minutes), rounded
+  hours         Int        @db.SmallInt
+  completedAt   DateTime   @db.Timestamptz(3)
+  issuedBy      String     @db.Uuid
+  issuedAt      DateTime   @default(now()) @db.Timestamptz(3)
+  revokedAt     DateTime?  @db.Timestamptz(3)
+  revokeReason  String     @default("") @db.VarChar(300)
+  enrollment    Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+
+  @@index([childId])
+  @@index([parentId])
+  @@index([issuedAt])
+}
+
+/// A child's project for the public gallery (Step 15). Shown publicly only when APPROVED by staff
+/// AND the parent's consents allow it at the moment it is read (checked live with identity).
+model Project {
+  id          String          @id @default(uuid()) @db.Uuid
+  childId     String          @db.Uuid
+  parentId    String          @db.Uuid
+  /// first name / nickname, shown only with showName + the PUBLISH_NAME consent
+  childName   String          @db.VarChar(40)
+  category    ProjectCategory
+  title       String          @db.VarChar(120)
+  description String          @default("") @db.VarChar(2000)
+  /// the child (or parent) would like the first name shown
+  showName    Boolean         @default(false)
+  /// set by the reviewer: a photo shows the child, so PUBLISH_IMAGE is needed too
+  showsChild  Boolean         @default(false)
+  status      ProjectStatus   @default(SUBMITTED)
+  reviewNote  String          @default("") @db.VarChar(500)
+  reviewedBy  String?         @db.Uuid
+  reviewedAt  DateTime?       @db.Timestamptz(3)
+  publishedAt DateTime?       @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  images      ProjectImage[]
+
+  @@index([status, publishedAt])
+  @@index([childId, createdAt])
+  @@index([parentId])
+}
+
+/// A photo of a project. Metadata (EXIF, GPS, comments) is stripped before it is stored.
+model ProjectImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// null until attached to a project
+  projectId String?  @db.Uuid
+  childId   String   @db.Uuid
+  key       String   @unique @db.VarChar(200)
+  mime      String   @db.VarChar(40)
+  size      Int
+  position  Int      @default(0) @db.SmallInt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, position])
+  @@index([childId, projectId])
+}
+
+/// Transactional outbox (Step 17, ADR 0017): written in the same transaction as the change it
+/// describes; a relay publishes it to RabbitMQ and stamps publishedAt.
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  type        String    @db.VarChar(60)
+  payload     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  lastError   String    @default("") @db.VarChar(300)
+
+  @@index([publishedAt, createdAt])
+}
+
+// ---------- support tickets (Step 20, ADR 0020) ----------
+
+enum SupportCategory {
+  ACCOUNT
+  ENROLLMENT
+  PAYMENT
+  LEARNING
+  TECHNICAL
+  OTHER
+}
+
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+/// A signed-in parent's question to the team. Only the requester and support staff see it.
+model SupportTicket {
+  id            String          @id @default(uuid()) @db.Uuid
+  number        Int             @unique @default(autoincrement())
+  requesterId   String          @db.Uuid
+  /// optional: which of the requester's children it is about (checked with identity)
+  childId       String?         @db.Uuid
+  subject       String          @db.VarChar(120)
+  category      SupportCategory
+  status        TicketStatus    @default(OPEN)
+  lastMessageAt DateTime        @default(now()) @db.Timestamptz(3)
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(3)
+  messages      TicketMessage[]
+
+  @@index([requesterId, lastMessageAt])
+  @@index([status, lastMessageAt])
+}
+
+model TicketMessage {
+  id        String        @id @default(uuid()) @db.Uuid
+  ticketId  String        @db.Uuid
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String        @db.Uuid
+  fromStaff Boolean
+  body      String        @db.VarChar(3000)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
+}

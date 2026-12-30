@@ -1,0 +1,8 @@
+{
+  "extends": "@masaqy/config/tsconfig.nest.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "types": ["node", "jest"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+}

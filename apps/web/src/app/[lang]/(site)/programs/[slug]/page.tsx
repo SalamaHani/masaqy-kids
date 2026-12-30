@@ -4,12 +4,14 @@ import { notFound } from 'next/navigation';
 import { buttonVariants } from '@masaqy/ui';
 import { ages, CourseCard } from '@/components/catalog/catalog-ui';
 import { bannerLinkClass, SiteBanner } from '@/components/site/site-banner';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { programCover } from '@/lib/imagery';
 import { RichText } from '@/components/cms/sections';
 import { getProgram } from '@/lib/catalog';
 import { tr } from '@/lib/cms';
 import { getDictionary, isLocale } from '@/lib/i18n';
 import { pageMetadata } from '@/lib/seo';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 
 type Props = { params: Promise<{ lang: string; slug: string }> };
 
@@ -25,7 +27,19 @@ export default async function ProgramPage({ params }: Props) {
   const { lang, slug } = await params;
   if (!isLocale(lang)) notFound();
   const [dict, p] = await Promise.all([getDictionary(lang), getProgram(slug)]);
-  if (!p) notFound();
+  if (!p) {
+    if (!isPublicApiOffline) notFound();
+    return (
+      <div className="py-10">
+        <OfflineNotice
+          title={dict.site.offline.title}
+          body={dict.site.offline.catalog}
+          href={`/${lang}/programs`}
+          action={dict.catalog.programs.back}
+        />
+      </div>
+    );
+  }
   const t = dict.catalog;
   const pt = t.programs;
   const list = (items: { ar: string; en: string }[]) =>

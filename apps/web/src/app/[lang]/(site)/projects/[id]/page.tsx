@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { PublicProject } from '@masaqy/contracts';
 import { SiteBanner, bannerLinkClass } from '@/components/site/site-banner';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { formatDate } from '@/lib/datetime';
 import { callGateway } from '@/lib/gateway';
 import { getDictionary, isLocale } from '@/lib/i18n';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 
 type Props = { params: Promise<{ lang: string; id: string }> };
 
@@ -14,6 +16,7 @@ const load = (id: string) => callGateway<PublicProject>(`/catalog/projects/${id}
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lang, id } = await params;
   if (!isLocale(lang) || !/^[0-9a-f-]{36}$/.test(id)) return {};
+  if (isPublicApiOffline) return { robots: { index: false } };
   const res = await load(id);
   // children's projects are not indexed by search engines: consent can be withdrawn any time
   return res.ok
@@ -29,7 +32,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProjectPage({ params }: Props) {
   const { lang, id } = await params;
   if (!isLocale(lang) || !/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const [dict, res] = await Promise.all([getDictionary(lang), load(id)]);
+  const dict = await getDictionary(lang);
+  if (isPublicApiOffline) {
+    return (
+      <div className="py-10">
+        <OfflineNotice
+          title={dict.site.offline.title}
+          body={dict.site.offline.gallery}
+          href={`/${lang}/projects`}
+          action={dict.site.gallery.back}
+        />
+      </div>
+    );
+  }
+  const res = await load(id);
   if (!res.ok) notFound();
   const p = res.data;
   const t = dict.site.gallery;

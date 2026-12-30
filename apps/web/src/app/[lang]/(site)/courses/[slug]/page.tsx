@@ -5,6 +5,7 @@ import { formatSar } from '@masaqy/contracts';
 import { buttonVariants } from '@masaqy/ui';
 import { ages, AvailabilityBadge } from '@/components/catalog/catalog-ui';
 import { bannerLinkClass, SiteBanner } from '@/components/site/site-banner';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { programCover } from '@/lib/imagery';
 import { RichText } from '@/components/cms/sections';
 import { getCourse } from '@/lib/catalog';
@@ -12,6 +13,7 @@ import { formatClock, formatDate, formatDateTime } from '@/lib/datetime';
 import { tr } from '@/lib/cms';
 import { getDictionary, isLocale } from '@/lib/i18n';
 import { pageMetadata } from '@/lib/seo';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 
 type Props = { params: Promise<{ lang: string; slug: string }> };
 
@@ -30,7 +32,19 @@ export default async function CoursePage({ params }: Props) {
   const { lang, slug } = await params;
   if (!isLocale(lang)) notFound();
   const [dict, c] = await Promise.all([getDictionary(lang), getCourse(slug)]);
-  if (!c) notFound();
+  if (!c) {
+    if (!isPublicApiOffline) notFound();
+    return (
+      <div className="py-10">
+        <OfflineNotice
+          title={dict.site.offline.title}
+          body={dict.site.offline.catalog}
+          href={`/${lang}/courses`}
+          action={dict.catalog.courses.back}
+        />
+      </div>
+    );
+  }
   const t = dict.catalog;
   const ct = t.courses;
   const list = (items: { ar: string; en: string }[]) =>

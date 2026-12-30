@@ -67,12 +67,14 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   const live = (
     <>
       {featuredSection}
-      <SchoolsMarquee
-        programs={allPrograms}
-        lang={lang}
-        title={t.programs.schoolsTitle}
-        lead={t.programs.schoolsLead.replace('{n}', String(allPrograms.length))}
-      />
+      {allPrograms.length ? (
+        <SchoolsMarquee
+          programs={allPrograms}
+          lang={lang}
+          title={t.programs.schoolsTitle}
+          lead={t.programs.schoolsLead.replace('{n}', String(allPrograms.length))}
+        />
+      ) : null}
     </>
   );
 

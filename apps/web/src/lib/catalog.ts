@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Course, CourseCard, Program, ProgramCard } from '@masaqy/contracts';
 import type { Locale } from './i18n';
+import { isPublicApiOffline } from './public-api-mode';
 
 const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:4000';
 
@@ -8,6 +9,7 @@ const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:4000';
 export const CATALOG_TAG = 'catalog';
 
 async function get<T>(path: string): Promise<T | null> {
+  if (isPublicApiOffline) return null;
   try {
     const res = await fetch(`${GATEWAY_URL}/api/v1${path}`, {
       next: { revalidate: 60, tags: [CATALOG_TAG] },

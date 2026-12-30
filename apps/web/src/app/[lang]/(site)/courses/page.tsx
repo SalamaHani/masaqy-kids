@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CourseCard, FilterBar } from '@/components/catalog/catalog-ui';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { filtersFrom, getCourses } from '@/lib/catalog';
 import { getDictionary, isLocale } from '@/lib/i18n';
 import { IMAGES } from '@/lib/imagery';
 import { pageMetadata } from '@/lib/seo';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 import { SiteBanner } from '@/components/site/site-banner';
 
 type Props = {
@@ -38,24 +40,37 @@ export default async function CoursesPage({ params, searchParams }: Props) {
         lead={t.courses.intro}
         image={{ src: IMAGES.smartHome.src, alt: IMAGES.smartHome.alt[lang] }}
       />
-      <div className="mt-10">
-        <FilterBar t={t} basePath={`/${lang}/courses`} filters={filters} withMode />
-      </div>
-      <p className="mt-6 text-sm text-ink-muted" aria-live="polite">
-        {t.results.replace('{n}', String(list.length))}
-      </p>
-      {list.length ? (
-        <ul className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {list.map((c) => (
-            <li key={c.id} className="flex">
-              <CourseCard c={c} t={t} lang={lang} />
-            </li>
-          ))}
-        </ul>
+      {isPublicApiOffline ? (
+        <div className="mt-10">
+          <OfflineNotice
+            title={dict.site.offline.title}
+            body={dict.site.offline.catalog}
+            href={`/${lang}/programs`}
+            action={dict.site.offline.backPrograms}
+          />
+        </div>
       ) : (
-        <p className="mt-6 rounded-card border-2 border-dashed border-line-strong p-8 text-center text-ink-soft">
-          {t.courses.empty}
-        </p>
+        <>
+          <div className="mt-10">
+            <FilterBar t={t} basePath={`/${lang}/courses`} filters={filters} withMode />
+          </div>
+          <p className="mt-6 text-sm text-ink-muted" aria-live="polite">
+            {t.results.replace('{n}', String(list.length))}
+          </p>
+          {list.length ? (
+            <ul className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {list.map((c) => (
+                <li key={c.id} className="flex">
+                  <CourseCard c={c} t={t} lang={lang} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-6 rounded-card border-2 border-dashed border-line-strong p-8 text-center text-ink-soft">
+              {t.courses.empty}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

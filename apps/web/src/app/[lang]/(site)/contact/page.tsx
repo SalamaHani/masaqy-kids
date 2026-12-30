@@ -1,8 +1,10 @@
 import { notFound } from 'next/navigation';
 import { cmsMetadata } from '@/components/cms/cms-page';
 import { CmsSections } from '@/components/cms/sections';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { getCmsPage, getSettings, tr } from '@/lib/cms';
 import { getDictionary, isLocale } from '@/lib/i18n';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 import { ContactForm } from '../public-forms';
 
 type Props = { params: Promise<{ lang: string }> };
@@ -53,7 +55,11 @@ export default async function ContactPage({ params }: Props) {
           <h2 id="form-title" className="mb-6 text-2xl font-bold text-plum-700">
             {c.title}
           </h2>
-          <ContactForm t={t.forms} lang={lang} />
+          {isPublicApiOffline ? (
+            <OfflineNotice title={t.site.offline.title} body={t.site.offline.form} />
+          ) : (
+            <ContactForm t={t.forms} lang={lang} />
+          )}
         </section>
         {details.length ? (
           <aside aria-labelledby="details-title" className="rounded-card bg-plum-50 p-6">

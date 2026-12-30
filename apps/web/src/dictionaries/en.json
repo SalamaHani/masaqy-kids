@@ -1822,7 +1822,16 @@
       "title": "Frequently asked questions",
       "intro": "Answers to what parents ask most. Can't find your question?",
       "ask": "Ask us directly",
-      "empty": "We're preparing the answers. You can ask us directly from the contact page."
+      "empty": "Answers will appear here once the academy approves and publishes them."
+    },
+    "offline": {
+      "title": "Explore MASAQY Kids",
+      "body": "You can browse the academy pages now. Live data and forms will work once platform services are connected.",
+      "catalog": "Program and course listings will appear once platform services are connected.",
+      "form": "The contact form is unavailable until platform services are connected.",
+      "gallery": "Project details will appear once platform services are connected.",
+      "certificate": "Certificate verification needs a connection to platform services.",
+      "backPrograms": "Back to programs"
     },
     "smartCenter": {
       "appsTitle": "Learning apps",

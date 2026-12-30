@@ -5,10 +5,12 @@ import { BadgeCheck, CircleAlert, CircleX } from 'lucide-react';
 import { CERTIFICATE_CODE, type CertificateVerification } from '@masaqy/contracts';
 import { Button, Field, Input, buttonVariants } from '@masaqy/ui';
 import { SiteBanner } from '@/components/site/site-banner';
+import { OfflineNotice } from '@/components/site/offline-notice';
 import { tr } from '@/lib/cms';
 import { formatDate } from '@/lib/datetime';
 import { callGateway } from '@/lib/gateway';
 import { getDictionary, isLocale } from '@/lib/i18n';
+import { isPublicApiOffline } from '@/lib/public-api-mode';
 
 type Props = {
   params: Promise<{ lang: string; code: string }>;
@@ -25,6 +27,19 @@ export default async function VerifyResult({ params, searchParams }: Props) {
   const name = (await searchParams).name?.trim().slice(0, 120) ?? '';
   const dict = await getDictionary(lang);
   const t = dict.site.verify;
+  if (isPublicApiOffline) {
+    return (
+      <div className="space-y-8 pb-10">
+        <SiteBanner title={t.title} />
+        <OfflineNotice
+          title={dict.site.offline.title}
+          body={dict.site.offline.certificate}
+          href={`/${lang}/verify`}
+          action={t.again}
+        />
+      </div>
+    );
+  }
   const res = CERTIFICATE_CODE.test(code)
     ? await callGateway<CertificateVerification>(
         `/catalog/certificates/${code}${name ? `?name=${encodeURIComponent(name)}` : ''}`,

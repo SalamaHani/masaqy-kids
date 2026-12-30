@@ -1,6 +1,8 @@
 import 'server-only';
 import type { CmsPage, FaqItem, Localized, PageKey, SiteSettings } from '@masaqy/contracts';
 import type { Locale } from './i18n';
+import { getOfflineCmsPage } from './offline-pages';
+import { isPublicApiOffline } from './public-api-mode';
 
 const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:4000';
 
@@ -8,6 +10,7 @@ const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:4000';
 export const CMS_TAG = 'cms';
 
 async function publicGet<T>(path: string): Promise<T | null> {
+  if (isPublicApiOffline) return null;
   try {
     const res = await fetch(`${GATEWAY_URL}/api/v1${path}`, {
       // cached for a minute and refreshed immediately when an admin saves
@@ -20,7 +23,10 @@ async function publicGet<T>(path: string): Promise<T | null> {
   }
 }
 
-export const getCmsPage = (key: PageKey) => publicGet<CmsPage>(`/cms/pages/${key}`);
+export const getCmsPage = (key: PageKey) =>
+  isPublicApiOffline
+    ? Promise.resolve(getOfflineCmsPage(key))
+    : publicGet<CmsPage>(`/cms/pages/${key}`);
 export const getFaq = () => publicGet<FaqItem[]>('/cms/faq');
 export const getSettings = () => publicGet<SiteSettings>('/cms/settings');
 
